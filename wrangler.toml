@@ -1,0 +1,7 @@
+name = "dear-christmas"
+compatibility_date = "2026-12-24"
+pages_build_output_dir = "dist"
+
+# Add your Neon connection string in the Cloudflare Pages dashboard under
+# Settings → Environment variables → DATABASE_URL (or NEON_DATABASE_URL).
+# Do not commit the connection string to this repository.
