@@ -6,9 +6,14 @@ import {
   getUnlockAt,
   isCardUnlocked,
   normalizeRecipientKey,
+  parseSpotifyTrack,
   publicCard,
   validateCardInput,
+  validateCardPatch,
 } from '../shared/card-utils.js';
+
+const SPOTIFY_ID = '4cOdK2wGLETKBW3PvgPWqT';
+const SPOTIFY_URL = `https://open.spotify.com/track/${SPOTIFY_ID}`;
 
 test('Christmas midnight is calculated in Philippine Time', () => {
   const before = new Date('2026-12-24T15:59:59.000Z');
@@ -47,6 +52,63 @@ test('card input is validated and markup characters are removed', () => {
   assert.throws(() => validateCardInput({ ...card, color: 'not-a-color' }), /valid color/);
 });
 
+test('Spotify track links are validated and canonicalized', () => {
+  const parsed = parseSpotifyTrack(`${SPOTIFY_URL}?si=tracking&nd=1`);
+  assert.equal(parsed.id, SPOTIFY_ID);
+  assert.equal(parsed.url, SPOTIFY_URL);
+  assert.equal(parsed.embedUrl, `https://open.spotify.com/embed/track/${SPOTIFY_ID}?utm_source=generator&theme=0`);
+  assert.equal(parseSpotifyTrack(`open.spotify.com/intl-de/track/${SPOTIFY_ID}`)?.url, SPOTIFY_URL);
+  assert.equal(parseSpotifyTrack(`spotify:track:${SPOTIFY_ID}`)?.url, SPOTIFY_URL);
+
+  for (const value of [
+    `https://open.spotify.com/album/${SPOTIFY_ID}`,
+    'https://open.spotify.com/track/not-an-id',
+    `https://example.com/track/${SPOTIFY_ID}`,
+    `https://open.spotify.com/track/${SPOTIFY_ID}/extra`,
+    'not a link',
+  ]) {
+    assert.equal(parseSpotifyTrack(value), null, value);
+  }
+});
+
+test('Spotify soundtrack is optional and validated with card input', () => {
+  const input = {
+    recipient: 'Maria',
+    message: 'Merry Christmas!',
+    template: 'classic',
+    color: 'ivory',
+    decoration: 'tree',
+    font: 'serif',
+  };
+  assert.equal(validateCardInput(input).spotifyUrl, null);
+  assert.equal(validateCardInput({ ...input, spotifyUrl: '   ' }).spotifyUrl, null);
+  assert.equal(validateCardInput({ ...input, spotifyUrl: `${SPOTIFY_URL}?si=share` }).spotifyUrl, SPOTIFY_URL);
+  assert.throws(
+    () => validateCardInput({ ...input, spotifyUrl: 'https://open.spotify.com/playlist/abc' }),
+    (error) => error.field === 'spotifyUrl',
+  );
+  assert.throws(
+    () => validateCardInput({ ...input, spotifyUrl: 42 }),
+    (error) => error.field === 'spotifyUrl',
+  );
+});
+
+test('Spotify edits can preserve, replace, or clear the soundtrack', () => {
+  const existing = {
+    recipient: 'Maria',
+    message: 'Merry Christmas!',
+    spotifyUrl: SPOTIFY_URL,
+    template: 'classic',
+    color: 'ivory',
+    decoration: 'tree',
+    font: 'serif',
+  };
+  assert.equal(validateCardPatch({}, existing).spotifyUrl, SPOTIFY_URL);
+  assert.equal(validateCardPatch({ spotifyUrl: '' }, existing).spotifyUrl, null);
+  const otherId = '1234567890123456789012';
+  assert.equal(validateCardPatch({ spotifyUrl: `https://open.spotify.com/track/${otherId}` }, existing).spotifyUrl, `https://open.spotify.com/track/${otherId}`);
+});
+
 test('locked public cards never include the message', () => {
   const card = {
     id: 'xc_test',
@@ -54,6 +116,7 @@ test('locked public cards never include the message', () => {
     recipientKey: 'maria',
     sender: 'Ana',
     message: 'secret',
+    spotifyUrl: SPOTIFY_URL,
     template: 'classic',
     color: 'ivory',
     decoration: 'tree',
@@ -64,7 +127,9 @@ test('locked public cards never include the message', () => {
   };
   const locked = publicCard(card, new Date('2026-12-01T00:00:00Z'));
   assert.equal('message' in locked, false);
+  assert.equal('spotifyUrl' in locked, false);
   assert.equal(locked.unlocked, false);
   const opened = publicCard(card, new Date('2026-12-25T00:00:00Z'), { includeMessage: true });
   assert.equal(opened.message, 'secret');
+  assert.equal(opened.spotifyUrl, SPOTIFY_URL);
 });

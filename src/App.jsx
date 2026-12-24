@@ -25,8 +25,10 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import AdminModal from './components/AdminModal.jsx';
 import BrandLogo from './components/BrandLogo.jsx';
 import CardPaper from './components/CardPaper.jsx';
+import SpotifyPreview from './components/SpotifyPreview.jsx';
 import { Confetti, EnvelopeGraphic, HeroScene, Snow } from './components/Illustrations.jsx';
 import {
   colorOptions,
@@ -49,10 +51,27 @@ const initialForm = {
   recipient: '',
   sender: '',
   message: 'Wishing you a Christmas filled with love, laughter, and a little bit of magic.',
+  spotifyUrl: '',
   template: 'classic',
   color: 'ivory',
   decoration: 'tree',
   font: 'serif',
+};
+
+// This is deliberately a local demo, not a real card or an unlock bypass.
+const sampleCard = {
+  id: 'sample-preview',
+  recipient: 'Maria Santos',
+  sender: 'CSSP Local Student Council',
+  message: 'Merry Christmas! Wishing you a day filled with love, laughter, and a little bit of magic.',
+  spotifyUrl: '',
+  template: 'classic',
+  color: 'ivory',
+  decoration: 'star',
+  font: 'serif',
+  createdAt: new Date().toISOString(),
+  unlocked: true,
+  sample: true,
 };
 
 function Countdown({ target, now, compact = false }) {
@@ -85,7 +104,7 @@ function SectionHeading({ eyebrow, title, description, light = false, align = 'l
   );
 }
 
-function CardModal({ phase, card, revealedCard, now, onClose, onCopy, onRetry }) {
+function CardModal({ phase, card, revealedCard, now, onClose, onCopy, onRetry, sample = false }) {
   if (!phase || phase === 'closed') return null;
   const closeOnBackdrop = (event) => {
     if (event.target === event.currentTarget) onClose();
@@ -147,16 +166,20 @@ function CardModal({ phase, card, revealedCard, now, onClose, onCopy, onRetry })
             <div className="reveal-heading">
               <span className="modal-icon gold"><MailOpen size={25} /></span>
               <div>
-                <p className="section-kicker">A LITTLE CHRISTMAS MAGIC</p>
-                <h2 id="card-modal-title">For you, with love.</h2>
+                <p className="section-kicker">{sample ? 'SAMPLE PREVIEW · NOT SAVED' : 'A LITTLE CHRISTMAS MAGIC'}</p>
+                <h2 id="card-modal-title">{sample ? 'A little Christmas magic.' : 'For you, with love.'}</h2>
               </div>
             </div>
             <CardPaper card={revealedCard} opened />
+            <SpotifyPreview url={revealedCard.spotifyUrl} />
             <div className="modal-card-actions">
-              <button className="button button-primary" onClick={() => onCopy(revealedCard)}><Copy size={16} /> Copy card link</button>
-              <button className="button button-quiet" onClick={onClose}>Keep the magic</button>
+              {sample ? (
+                <button className="button button-primary" onClick={onClose}>Close sample preview</button>
+              ) : (
+                <><button className="button button-primary" onClick={() => onCopy(revealedCard)}><Copy size={16} /> Copy card link</button><button className="button button-quiet" onClick={onClose}>Keep the magic</button></>
+              )}
             </div>
-            <p className="modal-fineprint">From {revealedCard.sender || 'someone kind'} · {formatCardDate(revealedCard.createdAt)}</p>
+            <p className="modal-fineprint">{sample ? 'This is a demo only. No card was saved or sent.' : `From ${revealedCard.sender || 'someone kind'} · ${formatCardDate(revealedCard.createdAt)}`}</p>
           </div>
         )}
       </section>
@@ -201,6 +224,7 @@ export default function App() {
   const [form, setForm] = useState(initialForm);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [spotifyTouched, setSpotifyTouched] = useState(false);
   const [success, setSuccess] = useState(null);
   const [editingCard, setEditingCard] = useState(null);
   const [searchInput, setSearchInput] = useState('');
@@ -213,6 +237,8 @@ export default function App() {
   const [modalError, setModalError] = useState('');
   const [toast, setToast] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [samplePreview, setSamplePreview] = useState(false);
   const [greetingIndex, setGreetingIndex] = useState(0);
   const [stats, setStats] = useState(null);
   const [snowStorm, setSnowStorm] = useState(false);
@@ -252,6 +278,7 @@ export default function App() {
 
   const revealCard = useCallback(async (id, knownCard = null) => {
     if (openingTimer.current) window.clearTimeout(openingTimer.current);
+    setSamplePreview(false);
     setSelectedCard(knownCard || { id });
     setRevealedCard(null);
     setModalError('');
@@ -277,6 +304,16 @@ export default function App() {
     }
   }, [getOwnerToken]);
 
+  const openSamplePreview = useCallback(() => {
+    if (openingTimer.current) window.clearTimeout(openingTimer.current);
+    autoUnlockRequested.current = '';
+    setSelectedCard(sampleCard);
+    setRevealedCard(sampleCard);
+    setModalError('');
+    setSamplePreview(true);
+    setModalPhase('revealed');
+  }, []);
+
   const runSearch = useCallback(async (name) => {
     const recipient = String(name || '').trim();
     if (!recipient) {
@@ -297,6 +334,7 @@ export default function App() {
   }, []);
 
   const openEnvelope = useCallback((card) => {
+    setSamplePreview(false);
     setSelectedCard(card);
     setRevealedCard(null);
     setModalError('');
@@ -359,6 +397,7 @@ export default function App() {
     if (submitting) return;
     setSubmitting(true);
     setFormError('');
+    setSpotifyTouched(true);
     const editing = editingCard;
     try {
       const data = await apiRequest(editing ? `/api/cards/${encodeURIComponent(editing.id)}` : '/api/cards', {
@@ -407,6 +446,7 @@ export default function App() {
   const closeModal = () => {
     if (openingTimer.current) window.clearTimeout(openingTimer.current);
     setModalPhase('closed');
+    setSamplePreview(false);
     setSelectedCard(null);
     setRevealedCard(null);
     setModalError('');
@@ -421,6 +461,7 @@ export default function App() {
   const sendAnother = () => {
     setSuccess(null);
     setEditingCard(null);
+    setSpotifyTouched(false);
     setForm(initialForm);
     document.getElementById('create')?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -432,6 +473,7 @@ export default function App() {
       recipient: draft.recipient ?? success.card.recipient ?? '',
       sender: draft.sender ?? success.card.sender ?? '',
       message: draft.message ?? '',
+      spotifyUrl: draft.spotifyUrl ?? success.card.spotifyUrl ?? '',
       template: success.card.template || draft.template || 'classic',
       color: success.card.color || draft.color || 'ivory',
       decoration: success.card.decoration || draft.decoration || 'tree',
@@ -440,6 +482,7 @@ export default function App() {
     setForm(nextForm);
     setEditingCard({ id: success.card.id, ownerToken: success.ownerToken, draft: nextForm });
     setSuccess(null);
+    setSpotifyTouched(false);
     setFormError('');
     document.getElementById('create')?.scrollIntoView({ behavior: 'smooth' });
     showToast('Edit mode opened — every design change updates the preview.');
@@ -448,6 +491,7 @@ export default function App() {
   const cancelEditing = () => {
     setForm(editingCard?.draft || initialForm);
     setEditingCard(null);
+    setSpotifyTouched(false);
     setFormError('');
     showToast('Edit cancelled. Your original card is unchanged.');
   };
@@ -504,7 +548,7 @@ export default function App() {
       <header className="site-header">
         <div className="header-inner">
           <a className="brand" href="#home" aria-label="Dear Christmas home">
-            <BrandLogo className="brand-logo" size={40} />
+            <BrandLogo size={40} />
             <span className="brand-type"><span>Dear Christmas</span><small>from CSSP Local Student Council</small></span>
           </a>
           <nav className={`main-nav ${mobileOpen ? 'is-open' : ''}`} aria-label="Main navigation">
@@ -515,6 +559,7 @@ export default function App() {
             <a href="#about" onClick={() => setMobileOpen(false)}>About</a>
           </nav>
           <div className="header-actions">
+            <button className="admin-toggle" type="button" onClick={() => setAdminOpen(true)} aria-label="Open admin login" title="Admin moderation"><LockKeyhole size={16} /><span>Admin</span></button>
             <button
               className={`music-toggle ${music.enabled ? 'is-playing' : ''}`}
               onClick={toggleMusic}
@@ -547,6 +592,7 @@ export default function App() {
                 <a className="button button-gold" href="#create">Create a Christmas card <ArrowRight size={17} /></a>
                 <a className="button button-ghost" href="#surprise"><Mail size={17} /> Find your surprise</a>
               </div>
+              <button className="sample-preview-link" type="button" onClick={openSamplePreview}><MailOpen size={15} /> Preview a sample message <ArrowRight size={14} /></button>
               <div className="hero-promises">
                 <span><Heart size={14} /> Made for the ones you love</span>
                 <span><Star size={14} /> A little wonder, every year</span>
@@ -597,6 +643,9 @@ export default function App() {
                   <label className="field"><span>From <small>(optional)</small></span><input value={form.sender} onChange={(event) => updateField('sender', event.target.value)} placeholder="Your name" maxLength={80} /></label>
                 </div>
                 <label className="field message-field"><span>Your Christmas message <b>*</b><small className="character-count">{form.message.length}/1200</small></span><textarea value={form.message} onChange={(event) => updateField('message', event.target.value)} placeholder="Write something warm and heartfelt…" maxLength={1200} required /><small className="field-hint">A few sincere words are plenty.</small></label>
+
+                <label className="field spotify-field"><span>Spotify song link <small>(optional)</small></span><input type="text" inputMode="url" value={form.spotifyUrl} onChange={(event) => { updateField('spotifyUrl', event.target.value); setSpotifyTouched(false); }} onBlur={() => setSpotifyTouched(true)} placeholder="https://open.spotify.com/track/…" maxLength={1000} /><small className="field-hint">Add a song to play when your card opens.</small></label>
+                <SpotifyPreview url={form.spotifyUrl} showError={spotifyTouched} compact onClear={() => { updateField('spotifyUrl', ''); setSpotifyTouched(false); }} />
 
                 <fieldset className="form-fieldset"><legend>Choose a template</legend><div className="template-options">{templateOptions.map((template) => <button type="button" key={template.id} className={`template-option ${form.template === template.id ? 'selected' : ''}`} onClick={() => selectTemplate(template.id)} aria-pressed={form.template === template.id}><span className={`template-swatch swatch-${template.id}`}><Sparkles size={15} /></span><span>{template.shortName}</span>{form.template === template.id && <Check className="template-check" size={13} />}</button>)}</div></fieldset>
 
@@ -715,7 +764,7 @@ export default function App() {
 
       <footer className="site-footer">
         <div className="section-inner footer-inner">
-          <a className="brand footer-brand" href="#home"><BrandLogo className="brand-logo" size={34} /><span className="brand-type"><span>Dear Christmas</span><small>CSSP Local Student Council</small></span></a>
+          <a className="brand footer-brand" href="#home"><BrandLogo size={34} /><span className="brand-type"><span>Dear Christmas</span><small>CSSP Local Student Council</small></span></a>
           <p>Made for warm hearts and merry moments.</p>
           <div><a href="#create">Send a card</a><a href="#surprise">Find a surprise</a><a href="#about">Our story</a></div>
           <span className="footer-star">✦</span>
@@ -723,8 +772,9 @@ export default function App() {
         <div className="section-inner footer-bottom"><span>© {new Date().getFullYear()} Dear Christmas</span><span>From CSSP Local Student Council <Heart size={12} fill="currentColor" /></span></div>
       </footer>
 
-      <CardModal phase={modalPhase} card={selectedCard ? { ...selectedCard, error: modalError } : { error: modalError }} revealedCard={revealedCard} now={now} onClose={closeModal} onCopy={handleCopy} onRetry={() => selectedCard?.id && revealCard(selectedCard.id, selectedCard)} />
+      <CardModal phase={modalPhase} card={selectedCard ? { ...selectedCard, error: modalError } : { error: modalError }} revealedCard={revealedCard} now={now} onClose={closeModal} onCopy={handleCopy} onRetry={() => selectedCard?.id && revealCard(selectedCard.id, selectedCard)} sample={samplePreview} />
       <SuccessModal success={success} onClose={closeSuccess} onCopy={() => success && handleCopy(success)} onAnother={sendAnother} onEdit={editCreatedCard} />
+      <AdminModal open={adminOpen} onClose={() => setAdminOpen(false)} onToast={showToast} />
       {celebration > 0 && <Confetti key={celebration} className="global-confetti" />}
       <Toast toast={toast} />
     </div>

@@ -55,6 +55,57 @@ export function normalizeRecipientKey(value) {
     .trim();
 }
 
+const SPOTIFY_TRACK_ID = /^[A-Za-z0-9]{22}$/;
+
+export function parseSpotifyTrack(value) {
+  if (typeof value !== 'string') return null;
+  let input = value.normalize('NFKC').trim();
+  if (!input || input.length > 1000) return null;
+
+  if (/^spotify:track:/i.test(input)) {
+    input = `https://open.spotify.com/track/${input.replace(/^spotify:track:/i, '')}`;
+  } else if (!/^https?:\/\//i.test(input)) {
+    input = `https://${input}`;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  if (!['open.spotify.com', 'spotify.com', 'www.spotify.com'].includes(parsed.hostname.toLowerCase())) return null;
+
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  if (segments[0]?.startsWith('intl-')) segments.shift();
+  if (segments.length !== 2 || segments[0] !== 'track' || !SPOTIFY_TRACK_ID.test(segments[1])) return null;
+
+  const id = segments[1];
+  const url = `https://open.spotify.com/track/${id}`;
+  return {
+    id,
+    url,
+    embedUrl: `https://open.spotify.com/embed/track/${id}?utm_source=generator&theme=0`,
+  };
+}
+
+function cleanSpotifyUrl(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') {
+    throw new CardValidationError('Spotify link must be text.', 'spotifyUrl');
+  }
+  if (!value.trim()) return null;
+  if (value.length > 1000) {
+    throw new CardValidationError('Spotify link is too long.', 'spotifyUrl');
+  }
+  const parsed = parseSpotifyTrack(value);
+  if (!parsed) {
+    throw new CardValidationError('Paste a valid Spotify track link, or leave this field empty.', 'spotifyUrl');
+  }
+  return parsed.url;
+}
+
 export function validateCardInput(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new CardValidationError('Please send a valid card.', 'card');
@@ -73,6 +124,7 @@ export function validateCardInput(input = {}) {
     recipientKey: normalizeRecipientKey(recipient),
     sender: sender || null,
     message,
+    spotifyUrl: cleanSpotifyUrl(input.spotifyUrl),
     template: cleanChoice(input.template, TEMPLATES, 'template', 'classic'),
     color: cleanChoice(input.color, COLORS, 'color', 'ivory'),
     decoration: cleanChoice(input.decoration, DECORATIONS, 'decoration', 'tree'),
@@ -203,6 +255,7 @@ export function normalizeCard(card) {
     recipientKey: card.recipientKey ?? card.recipient_key,
     sender: card.sender || null,
     message: card.message,
+    spotifyUrl: parseSpotifyTrack(card.spotifyUrl ?? card.spotify_url ?? '')?.url ?? null,
     template: card.template,
     color: card.color,
     decoration: card.decoration,
@@ -227,6 +280,9 @@ export function publicCard(card, now = new Date(), { includeMessage = false } = 
     unlockAt: normalized.unlockAt,
     unlocked: isCardUnlocked(normalized, now),
   };
-  if (includeMessage) result.message = normalized.message;
+  if (includeMessage) {
+    result.message = normalized.message;
+    result.spotifyUrl = normalized.spotifyUrl;
+  }
   return result;
 }
