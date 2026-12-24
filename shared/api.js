@@ -12,6 +12,12 @@ import {
   validateCardInput,
   validateCardPatch,
 } from './card-utils.js';
+import {
+  authenticateAdmin,
+  createAdminAccount,
+  createAdminSession,
+  verifyAdminSession,
+} from './admin-auth.js';
 
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -61,6 +67,20 @@ function requestOwnerToken(request, body) {
   const header = request.headers.get('x-owner-token') || request.headers.get('authorization');
   if (header?.startsWith('Bearer ')) return header.slice(7).trim();
   return header || body?.ownerToken || '';
+}
+
+function requestAdminToken(request) {
+  const header = request.headers.get('x-admin-token');
+  if (header) return header.trim();
+  const authorization = request.headers.get('authorization');
+  return authorization?.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+}
+
+async function isAdmin(request, store) {
+  const token = requestAdminToken(request);
+  if (!token) return false;
+  const account = await store.getAdmin();
+  return Boolean(account && await verifyAdminSession(token, account));
 }
 
 async function isOwner(card, token) {
@@ -169,14 +189,82 @@ async function handleCards(request, store, url) {
       ? await readJson(request).catch(() => ({}))
       : {};
     const token = requestOwnerToken(request, input);
-    if (!(await isOwner(card, token))) {
-      return json({ error: 'Only the card creator can delete this card.' }, 403);
+    const owner = await isOwner(card, token);
+    const admin = await isAdmin(request, store);
+    if (!owner && !admin) {
+      return json({ error: 'Only the card creator or an administrator can delete this card.' }, 403);
     }
     const deleted = await store.deleteCard(id);
     return deleted ? json({ ok: true }) : cardNotFound();
   }
 
   return methodNotAllowed();
+}
+
+function adminCredentialError(input, setup = false) {
+  if (
+    typeof input.username !== 'string'
+    || typeof input.password !== 'string'
+    || !input.username.trim()
+    || !input.password
+    || input.username.length > 80
+    || input.password.length > 200
+  ) return 'Enter a valid admin username and password.';
+  if (setup && input.password.length < 8) return 'Choose a password between 8 and 200 characters.';
+  return '';
+}
+
+async function handleAdmin(request, store, url) {
+  if (url.pathname === '/api/admin/status' || url.pathname === '/api/admin/status/') {
+    if (request.method !== 'GET') return methodNotAllowed();
+    const account = await store.getAdmin();
+    return json({ configured: Boolean(account) });
+  }
+
+  if (url.pathname === '/api/admin/setup' || url.pathname === '/api/admin/setup/') {
+    if (request.method !== 'POST') return methodNotAllowed();
+    const input = await readJson(request);
+    const credentialError = adminCredentialError(input, true);
+    if (credentialError) return json({ error: credentialError }, 400);
+    if (await store.getAdmin()) {
+      return json({ error: 'An admin account already exists. Please log in.', code: 'ADMIN_EXISTS' }, 409);
+    }
+    const account = await createAdminAccount(input);
+    const saved = await store.createAdmin(account);
+    if (!saved) {
+      return json({ error: 'An admin account already exists. Please log in.', code: 'ADMIN_EXISTS' }, 409);
+    }
+    const session = await createAdminSession(saved);
+    return json({ token: session.token, expiresAt: session.expiresAt }, 201);
+  }
+
+  if (url.pathname === '/api/admin/login' || url.pathname === '/api/admin/login/') {
+    if (request.method !== 'POST') return methodNotAllowed();
+    const input = await readJson(request);
+    const credentialError = adminCredentialError(input);
+    if (credentialError) return json({ error: credentialError }, 400);
+    const account = await store.getAdmin();
+    if (!account) {
+      return json({ error: 'Create the first admin account from this page.', code: 'ADMIN_SETUP_REQUIRED' }, 409);
+    }
+    const result = await authenticateAdmin(input, account);
+    if (result.status !== 'ok') return json({ error: 'Invalid username or password.' }, 401);
+    return json({ token: result.session.token, expiresAt: result.session.expiresAt });
+  }
+
+  if (url.pathname === '/api/admin/cards' || url.pathname === '/api/admin/cards/') {
+    if (request.method !== 'GET') return methodNotAllowed();
+    if (!(await isAdmin(request, store))) {
+      return json({ error: 'Please log in as an administrator.' }, 401);
+    }
+    const cards = await store.listAllCards();
+    const now = new Date();
+    return json({
+      cards: cards.map((card) => publicCard(card, now, { includeMessage: true })),
+    });
+  }
+
+  return null;
 }
 
 /**
@@ -192,12 +280,15 @@ export async function handleApiRequest(request, store) {
       status: 204,
       headers: {
         'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-        'access-control-allow-headers': 'Content-Type, X-Owner-Token, Authorization',
+        'access-control-allow-headers': 'Content-Type, X-Owner-Token, X-Admin-Token, Authorization',
       },
     });
   }
 
   try {
+    const adminResponse = await handleAdmin(request, store, url);
+    if (adminResponse) return adminResponse;
+
     if (url.pathname === '/api/health' || url.pathname === '/api/health/') {
       if (method !== 'GET') return methodNotAllowed();
       return json({

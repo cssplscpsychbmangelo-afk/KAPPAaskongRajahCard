@@ -1,9 +1,10 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { normalizeCard } from '../shared/card-utils.js';
+import { normalizeAdmin } from '../shared/admin-auth.js';
 
 const dataFile = resolve(process.cwd(), '.data', 'dear-christmas.json');
-let state = { cards: [], visitors: [] };
+let state = { cards: [], visitors: [], admin: null };
 let loadPromise;
 let writeQueue = Promise.resolve();
 
@@ -16,6 +17,7 @@ async function load() {
         state = {
           cards: Array.isArray(parsed.cards) ? parsed.cards.map(normalizeCard) : [],
           visitors: Array.isArray(parsed.visitors) ? parsed.visitors : [],
+          admin: parsed.admin ? normalizeAdmin(parsed.admin) : null,
         };
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
@@ -54,6 +56,21 @@ export function createLocalStore() {
     async listByRecipient(recipientKey) {
       await load();
       return copy(state.cards.filter((card) => card.recipientKey === recipientKey));
+    },
+    async listAllCards() {
+      await load();
+      return copy(state.cards);
+    },
+    async getAdmin() {
+      await load();
+      return copy(state.admin);
+    },
+    async createAdmin(account) {
+      await load();
+      if (state.admin) return null;
+      state.admin = normalizeAdmin(account);
+      await persist();
+      return copy(state.admin);
     },
     async createCard(card) {
       await load();
